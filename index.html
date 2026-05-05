@@ -1,0 +1,288 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VHS ESCAPE_1997</title>
+  <style>
+    :root {
+      --bg: #050505;
+      --fg: #d6d6d6;
+      --accent: #84ff9d;
+      --warn: #ff6666;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "MS Gothic", "Courier New", monospace;
+      background: radial-gradient(circle at center, #111 0%, var(--bg) 70%);
+      color: var(--fg);
+      min-height: 100vh;
+      overflow: hidden;
+      position: relative;
+    }
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        to bottom,
+        rgba(255,255,255,0.05),
+        rgba(255,255,255,0.05) 1px,
+        transparent 2px,
+        transparent 4px
+      );
+      mix-blend-mode: screen;
+      animation: jitter 0.12s infinite;
+    }
+    @keyframes jitter {
+      0% { transform: translateX(0); opacity: .5; }
+      50% { transform: translateX(1px); opacity: .7; }
+      100% { transform: translateX(-1px); opacity: .4; }
+    }
+
+    #game {
+      max-width: 900px;
+      margin: 2rem auto;
+      border: 2px solid #2b2b2b;
+      background: rgba(0,0,0,.7);
+      padding: 1rem;
+      box-shadow: 0 0 25px rgba(0, 255, 90, 0.2);
+    }
+
+    h1 {
+      margin-top: 0;
+      color: var(--accent);
+      text-shadow: 0 0 8px rgba(132,255,157,.4);
+      letter-spacing: 2px;
+      font-size: 1.3rem;
+    }
+
+    #status {
+      border: 1px dashed #4d4d4d;
+      padding: .8rem;
+      margin-bottom: 1rem;
+      min-height: 88px;
+      background: rgba(0,0,0,.4);
+      line-height: 1.6;
+    }
+
+    .ui-row {
+      display: flex;
+      gap: .7rem;
+      flex-wrap: wrap;
+      margin: .7rem 0;
+    }
+
+    button {
+      font-family: inherit;
+      background: #121212;
+      color: var(--fg);
+      border: 1px solid #5e5e5e;
+      padding: .45rem .7rem;
+      cursor: pointer;
+    }
+    button:hover { border-color: var(--accent); color: var(--accent); }
+    button:disabled { opacity: .4; cursor: not-allowed; }
+
+    #inventory {
+      border-top: 1px solid #2a2a2a;
+      margin-top: 1rem;
+      padding-top: .8rem;
+      color: #b5b5b5;
+    }
+
+    .danger { color: var(--warn); }
+    .good { color: var(--accent); }
+
+    #overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0,0,0,.8);
+      color: var(--warn);
+      font-size: 1.8rem;
+      text-align: center;
+      padding: 2rem;
+      text-shadow: 0 0 8px rgba(255,30,30,.6);
+      z-index: 5;
+    }
+
+    .hint {
+      font-size: .9rem;
+      opacity: .8;
+    }
+  </style>
+</head>
+<body>
+  <div id="game">
+    <h1>VHS ESCAPE_1997 // 録画は続いている</h1>
+    <div id="status"></div>
+    <div id="choices" class="ui-row"></div>
+    <div id="inventory">所持品: なし</div>
+    <p class="hint">※ ブラウザだけで動く、1990年代風アナログホラー短編。</p>
+  </div>
+  <div id="overlay"></div>
+
+  <script>
+    const statusEl = document.getElementById('status');
+    const choicesEl = document.getElementById('choices');
+    const invEl = document.getElementById('inventory');
+    const overlay = document.getElementById('overlay');
+
+    const state = {
+      room: 'cell',
+      sanity: 5,
+      inventory: [],
+      flags: {
+        tapeSeen: false,
+        panelOpen: false,
+        codeKnown: false,
+        powerCut: false,
+        doorUnlocked: false,
+      }
+    };
+
+    const scenes = {
+      cell: {
+        text: () => `薄暗いコンクリート部屋。天井の蛍光灯はノイズ混じりに明滅する。\n壁には古いテレビ、鉄扉、床の排水口。\n遠くでテープが巻き戻る音がする。`,
+        options: [
+          { label: 'テレビを調べる', action: () => goto('tv') },
+          { label: '鉄扉を調べる', action: () => goto('door') },
+          { label: '排水口を調べる', action: () => goto('drain') },
+          { label: '耳を澄ます', action: listenDarkness }
+        ]
+      },
+      tv: {
+        text: () => `ブラウン管には自分の背中が映っている。遅れて動く映像の右下に「09:19 PM  1997/10/31」。\n画面が一瞬だけ乱れ、数字「4 1 7」が見えた。`,
+        options: [
+          { label: '数字をメモする', action: () => { state.flags.codeKnown = true; say('あなたは「417」を覚えた。'); } },
+          { label: 'セルに戻る', action: () => goto('cell') }
+        ]
+      },
+      drain: {
+        text: () => `排水口の格子はゆるんでいる。中に何か光るものがある。`,
+        options: [
+          { label: '手を入れる', action: grabKey },
+          { label: 'セルに戻る', action: () => goto('cell') }
+        ]
+      },
+      door: {
+        text: () => `鉄扉の横にテンキーと配電パネル。ドアノブは内側から外されている。`,
+        options: [
+          { label: 'テンキーに入力', action: keypad },
+          { label: '配電パネルをこじ開ける', action: openPanel },
+          { label: 'セルに戻る', action: () => goto('cell') }
+        ]
+      }
+    };
+
+    function goto(room) {
+      state.room = room;
+      render();
+    }
+
+    function say(msg, klass = '') {
+      statusEl.innerHTML = klass ? `<span class="${klass}">${msg}</span>` : msg;
+      renderChoices();
+      updateInventory();
+      checkEnd();
+    }
+
+    function addItem(item) {
+      if (!state.inventory.includes(item)) state.inventory.push(item);
+      updateInventory();
+    }
+
+    function listenDarkness() {
+      state.sanity--;
+      if (state.sanity <= 0) return lose('闇の向こうからあなたの声が返事をした。\n次の朝、録画には誰も映っていなかった。');
+      say(`……ノイズの奥で、誰かが「早く、電源を落とせ」と囁いた。\n正気度: ${state.sanity}/5`, 'danger');
+    }
+
+    function grabKey() {
+      if (state.inventory.includes('真鍮の鍵')) {
+        say('もう何もない。濁った水だけが揺れている。');
+        return;
+      }
+      addItem('真鍮の鍵');
+      say('ぬるい水の中から「真鍮の鍵」を取り出した。');
+    }
+
+    function keypad() {
+      const input = prompt('3桁の番号を入力');
+      if (input === null) return;
+      if (input === '417' && state.flags.powerCut) {
+        state.flags.doorUnlocked = true;
+        return win();
+      }
+      if (input === '417') {
+        say('正しい音はした。だが電磁ロックが熱を持っている。先に電源を落とす必要がある。', 'danger');
+      } else {
+        state.sanity--;
+        say(`ブザー音。背後のテレビが笑った気がした。\n正気度: ${state.sanity}/5`, 'danger');
+        checkEnd();
+      }
+    }
+
+    function openPanel() {
+      if (!state.inventory.includes('真鍮の鍵')) {
+        say('ネジが固すぎる。鍵のような薄い金属が必要だ。');
+        return;
+      }
+      state.flags.panelOpen = true;
+      if (!state.flags.powerCut) {
+        state.flags.powerCut = true;
+        say('鍵でパネルをこじ開け、ブレーカーを落とした。\n廊下から足音が遠ざかる。', 'good');
+      } else {
+        say('パネルはすでに開いている。暗闇の中で赤い待機灯だけが点滅する。');
+      }
+    }
+
+    function win() {
+      overlay.style.display = 'flex';
+      overlay.innerHTML = 'ESCAPE COMPLETE<br>扉の向こうは、あなたの部屋だった。<br><span style="font-size:1rem;color:#ddd">1997/10/31 09:20 PM</span>';
+      choicesEl.innerHTML = '';
+      statusEl.innerHTML = '<span class="good">あなたは脱出した。だがVHSの録画はそこで終わっていない。</span>';
+    }
+
+    function lose(msg) {
+      overlay.style.display = 'flex';
+      overlay.innerHTML = `NO SIGNAL<br><span style="font-size:1rem;color:#ddd">${msg.replace(/\n/g,'<br>')}</span>`;
+      choicesEl.innerHTML = '';
+    }
+
+    function checkEnd() {
+      if (state.sanity <= 0) {
+        lose('翌日、部屋には古いテレビだけが残されていた。');
+      }
+    }
+
+    function renderChoices() {
+      choicesEl.innerHTML = '';
+      if (overlay.style.display === 'flex') return;
+      scenes[state.room].options.forEach(opt => {
+        const btn = document.createElement('button');
+        btn.textContent = opt.label;
+        btn.onclick = opt.action;
+        choicesEl.appendChild(btn);
+      });
+    }
+
+    function updateInventory() {
+      invEl.textContent = `所持品: ${state.inventory.length ? state.inventory.join(' / ') : 'なし'}`;
+    }
+
+    function render() {
+      statusEl.textContent = scenes[state.room].text();
+      renderChoices();
+      updateInventory();
+    }
+
+    render();
+  </script>
+</body>
+</html>
